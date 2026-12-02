@@ -257,8 +257,9 @@ var LLMTransport = (function () {
   const requestInstruction =
     /\b(?:retry|try|resend|send|submit|make|use|call|run|requires?|works? only|only (?:works?|accepts?|supports?)|(?:supported|available|used) only|(?:must|can only) be (?:sent|used|called))\s+/
       .source;
-  const requestWords = /(?:(?:the|an?|your|this|same|new|another|requests?|calls?|model|endpoint|api|it|again)\s+)*/
-    .source;
+  const requestWords =
+    /(?:(?:the|an?|your|this|same|new|another|requests?|operations?|calls?|model|endpoint|api|it|again)\s+)*/.source;
+  const withoutStreaming = /without\s+(?:the\s+)?(?:stream(?:ing|ed)?|SSE)\b/.source;
   /**
    * The words that say something is not to be had or not to be sent, as distinct from a request that went
    * wrong. Three of them are a server's words for a failure too: "unavailable", "unknown" and "unexpected"
@@ -285,7 +286,8 @@ var LLMTransport = (function () {
       'stream["\'`]?\\s*(?:[:=]+|\\bto\\b)\\s*["\'`]?(?:false|off)\\b',
       '\\b(?:disable|turn(?:ing)?\\s+off|switch(?:ing)?\\s+off)\\s+(?:the\\s+)?(?:stream|SSE)',
       // "Without streaming" describes a lost response too. Look for a request instruction or limitation.
-      requestInstruction + requestWords + /without\s+(?:the\s+)?(?:stream(?:ing|ed)?|SSE)\b/.source,
+      requestInstruction + requestWords + withoutStreaming,
+      /\b(?:accepts?|supports?)\s+/.source + requestWords + 'only\\s+' + withoutStreaming,
       '\\binvalid\\s+(?:stream(?:ing)?\\s+)?(?:value|parameter|argument|field)\\b',
       // Streaming as what is not available: "Streaming is unavailable", "streaming for this model isn't
       // available yet", "stream=true is not available". Between the two stands nothing that parts clauses

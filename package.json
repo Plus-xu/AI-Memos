@@ -1,6 +1,6 @@
 {
   "name": "ai-memos",
-  "version": "2026.11.27-1",
+  "version": "2026.12.3-1",
   "private": true,
   "description": "Development and packaging tools for the AI-MEMOS browser extension",
   "scripts": {

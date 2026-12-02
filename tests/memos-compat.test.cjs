@@ -326,6 +326,35 @@ test('indented code inside a quote never looks up the example attachment', async
   assert.deepEqual(paths(calls), ['/api/attachments/photo']);
 });
 
+test('thematic breaks leave indented attachment examples literal in notes, quotes and lists', async () => {
+  const { api, calls } = loadApi(options => ({ name: new URL(options.url).pathname.slice(5) }));
+  const { context } = await loadPopup();
+  const example = '![example](/file/attachments/example)';
+  const photo = '![photo](/file/attachments/photo)';
+  const content = [
+    '* * *',
+    '',
+    '    ' + example,
+    '',
+    '>   -\t-  - ',
+    '>',
+    '>     ' + example,
+    '',
+    '- Album',
+    '  * * *',
+    '',
+    '      ' + example,
+    '',
+    '  ' + photo
+  ].join('\n');
+  const saved = await api.prepareMemo(info, { content });
+  assert.equal(saved.content, content);
+  assert.deepEqual(paths(calls), ['/api/attachments/photo']);
+  const preview = context.renderMarkdownPreview(content, info);
+  assert.equal((preview.match(/<img /g) || []).length, 1);
+  assert.ok(preview.includes('data-memos-file="' + info.apiUrl + 'file/attachments/photo"'));
+});
+
 test('the indentation of a clipped list item still allows a real image beside a literal code example', async () => {
   const { api, calls } = loadApi(options => {
     if (new URL(options.url).pathname !== '/api/attachments/photo') throw refused(404);
@@ -1198,7 +1227,12 @@ test('a changed destination reuses uploads only while the previous memo is known
     return memo;
   });
   const popup = await loadPopup(
-    { createMemo: api.createMemo, prepareMemo: api.prepareMemo, uploadAttachment: api.uploadAttachment },
+    {
+      createMemo: api.createMemo,
+      prepareMemo: api.prepareMemo,
+      uploadAttachment: api.uploadAttachment,
+      getAttachment: api.getAttachment
+    },
     { memosVersion: '26.11.2' }
   );
   const changeVisibility = async value => {
@@ -1226,6 +1260,62 @@ test('a changed destination reuses uploads only while the previous memo is known
   assert.deepEqual(posts[1].attachments, [{ name: 'attachments/photo2' }]);
   assert.equal(posts[1].visibility, 'PRIVATE');
   assert.notEqual(posts[0].name, posts[1].name);
+  assert.equal(popup.storage.memosDraft.open_content, '');
+});
+
+test('an unsent save replaces only a confirmed missing upload and keeps the draft on lookup failures', async () => {
+  const uploads = [];
+  const posts = [];
+  let lookupFailure = 503;
+  const { api } = loadApi(options => {
+    const url = new URL(options.url);
+    if (url.pathname === '/api/attachments') {
+      const { filename } = JSON.parse(options.data);
+      uploads.push(filename);
+      return { name: 'attachments/file' + uploads.length, filename };
+    }
+    if (
+      url.pathname === '/api/v1/attachments/file1' ||
+      (url.pathname === '/api/attachments/file1' && lookupFailure === 200)
+    )
+      throw { status: 200, getResponseHeader: () => 'text/html' };
+    if (url.pathname === '/api/attachments/file1') throw refused(lookupFailure);
+    if (url.pathname.startsWith('/api/attachments/')) return { name: url.pathname.slice(5) };
+    assert.equal(url.pathname, '/api/memos');
+    const memo = { ...JSON.parse(options.data), name: 'memos/' + url.searchParams.get('memoId') };
+    posts.push(memo);
+    return memo;
+  });
+  const popup = await loadPopup(
+    {
+      createMemo: api.createMemo,
+      uploadAttachment: api.uploadAttachment,
+      prepareMemo: api.prepareMemo,
+      getAttachment: api.getAttachment
+    },
+    { memosVersion: '26.11.2' }
+  );
+  const stage = name => popup.context.StagedFiles.stage(new Blob([name], { type: 'image/png' }), name);
+  const images = [await stage('one.png'), await stage('two.png')].join('\n');
+  popup.node('#content').val(images);
+  await popup.context.sendText();
+  const edited = 'Edited draft\n' + images;
+  popup.node('#content').val(edited);
+  for (lookupFailure of [403, 503, 200]) {
+    await popup.context.sendText();
+    assert.deepEqual(uploads, ['one.png', 'two.png']);
+    assert.equal(posts.length, 0);
+    assert.equal(popup.storage.memosDraft.open_content, edited);
+  }
+  lookupFailure = 404;
+  await popup.context.sendText();
+  assert.deepEqual(uploads, ['one.png', 'two.png', 'one.png']);
+  assert.equal(posts.length, 1);
+  assert.deepEqual(posts[0].attachments, [{ name: 'attachments/file3' }, { name: 'attachments/file2' }]);
+  assert.equal(
+    posts[0].content,
+    'Edited draft\n![one.png](/file/attachments/file3/one.png)\n![two.png](/file/attachments/file2/two.png)'
+  );
   assert.equal(popup.storage.memosDraft.open_content, '');
 });
 

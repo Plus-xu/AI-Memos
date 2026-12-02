@@ -1231,6 +1231,8 @@ test('a gateway describing a timeout or disconnect without output is never asked
   }
   for (const message of [
     'Retry without streaming',
+    'Please retry the operation without streaming.',
+    'This endpoint accepts requests only without streaming.',
     'Please send the request again without streaming.',
     'Please make a new request without streaming.',
     'This model can only be used without streaming.',

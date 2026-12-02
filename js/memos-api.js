@@ -97,7 +97,12 @@ const MemosAPI = (function () {
           // authentication failure, quota refusal, timeout, or server error.
           if (!isMissingRoute(xhr)) throw xhr;
           prefix = prefix === 'api/' ? 'api/v1/' : 'api/';
-          return rawRequest(info, prefix, options);
+          return rawRequest(info, prefix, options).catch(function (fallback) {
+            // If neither prefix serves the resource, keep the preferred route's diagnostic.
+            // A 404/410 there can confirm a deleted upload. An HTML fallback cannot.
+            if (isMissingRoute(fallback)) throw xhr;
+            throw fallback;
+          });
         })
         .then(function (data) {
           apiPrefixes.set(baseUrl, prefix);
@@ -406,6 +411,7 @@ const MemosAPI = (function () {
     const containers = [];
     const quoteMarker = /^ {0,3}> ?/;
     const fenceMarker = /^ {0,3}(`{3,}|~{3,})([^\r\n]*)\r?$/;
+    const thematicBreak = /^ {0,3}([-*_])(?: *\1){2,} *$/;
     const listMarker = /^ {0,3}(?:[-+*]|\d{1,9}[.)])( +|$)/;
     return String(content)
       .split('\n')
@@ -444,6 +450,7 @@ const MemosAPI = (function () {
             body = body.slice(quote[0].length);
             continue;
           }
+          if (thematicBreak.test(body)) return formatText(line);
           const item = body.match(listMarker);
           if (!item) break;
           const gap = item[1].length;
@@ -472,7 +479,14 @@ const MemosAPI = (function () {
     });
   }
 
-  function prepareMemo(info, body) {
+  function getAttachment(info, name) {
+    return request(info, { path: name }).then(function (attachment) {
+      if (!attachment || attachment.name !== name) throw apiError('invalid_response');
+      return attachment;
+    });
+  }
+
+  function prepareMemo(info, body, verifiedUploads) {
     var references = new Map();
     mapMarkdownLinks(body.content, function (url, image) {
       var file = managedFile(info.apiUrl, url);
@@ -484,14 +498,13 @@ const MemosAPI = (function () {
     });
 
     return Promise.all(
-      Array.from(references.values()).map(function (reference) {
-        return request(info, { path: reference.file.name }).then(function (attachment) {
-          if (!attachment || attachment.name !== reference.file.name) throw apiError('invalid_response');
-          // Ordinary links can point at another memo's file. Managed images must
-          // belong to this memo, so let the server validate an existing binding.
-          reference.bind = !attachment.memo || reference.image;
-          return reference;
-        });
+      Array.from(references.values()).map(async function (reference) {
+        const name = reference.file.name;
+        const attachment = verifiedUploads?.get(name) ?? (await getAttachment(info, name));
+        // Ordinary links can point at another memo's file. Managed images must
+        // belong to this memo, so let the server validate an existing binding.
+        reference.bind = !attachment.memo || reference.image;
+        return reference;
       })
     ).then(function (resolved) {
       var prepared = Object.assign({}, body);
@@ -536,6 +549,7 @@ const MemosAPI = (function () {
     getMemo: getMemo,
     formatMarkdownLinks,
     normalizeMemoImages,
+    getAttachment,
     prepareMemo: prepareMemo,
     createMemo: createMemo,
     archiveMemo: archiveMemo,

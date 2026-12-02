@@ -105,7 +105,7 @@ var StagedFiles = (function () {
     return Array.from(new Set(Array.from(content.matchAll(/memos-local:\/\/([a-f0-9-]{36})/gi), hit => hit[1])));
   }
 
-  async function resolve(info, content, attemptId, checkDestination) {
+  async function resolve(info, content, attemptId, checkDestination, verifiedUploads) {
     const refs = ids(content);
     if (!refs.length) return content;
     const account = DraftStorage.scope(info);
@@ -114,7 +114,18 @@ var StagedFiles = (function () {
         const entry = await access('readonly', store => store.get(id));
         if (!entry) throw new Error('stagedFileMissing');
         const cached = entry.uploads[account];
-        if (cached?.attemptId === attemptId && cached.url) return cached.url;
+        if (cached?.attemptId === attemptId && cached.url) {
+          if (!verifiedUploads) return cached.url;
+          const file = MemosAPI.managedFile(info.apiUrl, cached.url);
+          if (!file) throw new Error('stagedFileMissing');
+          try {
+            const attachment = await MemosAPI.getAttachment(info, file.name);
+            verifiedUploads.set(file.name, attachment);
+            return cached.url;
+          } catch (error) {
+            if (![404, 410].includes(error.status)) throw error;
+          }
+        }
         const bytes = await base64(entry.blob);
         const file = await MemosAPI.uploadAttachment(
           info,

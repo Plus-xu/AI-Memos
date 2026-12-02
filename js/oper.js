@@ -657,9 +657,11 @@ async function submitMemo(info, snapshot, selection) {
   if (!retry && !preparing) await DraftStorage.put('local', { [key]: reservation });
   const memoId = acceptsId ? attemptId : undefined;
   selection.assertCurrent(info);
-  const content = await StagedFiles.resolve(info, original, attemptId, selection.assertCurrent);
+  // Only replace a vanished upload while we know the memo POST has not been sent.
+  const verifiedUploads = preparing ? new Map() : undefined;
+  const content = await StagedFiles.resolve(info, original, attemptId, selection.assertCurrent, verifiedUploads);
   selection.assertCurrent(info);
-  const body = await MemosAPI.prepareMemo(info, { content, ...destination });
+  const body = await MemosAPI.prepareMemo(info, { content, ...destination }, verifiedUploads);
   let memo;
   if (memoId && retry) {
     try {
