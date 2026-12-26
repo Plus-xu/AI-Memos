@@ -1184,3 +1184,96 @@ test('append checks the joined draft and rechecks the currently selected scope a
   node('#aiReviewAppend').click();
   assert.equal(node('#content').val(), draft + '\n\nRevised result');
 });
+
+test('organize with a tag vocabulary hides streaming <new-tags>, filters rule tags, and saves confirmed new tags on adopt', async () => {
+  const vocab = [
+    { tag: '间隔重复', aliases: ['spaced repetition', 'spaced-repetition'] },
+    { tag: '私密', aliases: ['secret'] },
+    { tag: '公开/专栏', aliases: [] }
+  ];
+  const state = harness({
+    content: 'How spaced repetition works with active recall.',
+    sync: { hidetag: '私密', showtag: '公开' },
+    local: { memosTagVocabulary: vocab }
+  });
+  const requests = [];
+  state.context.fetch = streamingFetch(requests);
+  const job = state.context.optimizeWithAI();
+  await flush();
+  assert.equal(requests.length, 1);
+  const sent = JSON.parse(requests[0].data);
+  assert.match(sent.instructions, /- #间隔重复 \(spaced repetition, spaced-repetition\)/);
+  assert.doesNotMatch(sent.instructions, /#私密/);
+  assert.doesNotMatch(sent.instructions, /#公开/);
+
+  requests[0].send(delta('How spaced repetition works.\n\n#间隔重复\n<new-ta'));
+  await shown();
+  state.frame();
+  assert.equal(state.node('#aiReviewResult').val(), 'How spaced repetition works.\n\n#间隔重复');
+  assert.equal(state.node('#aiProposedTags').prop('hidden'), true);
+
+  requests[0].send(delta('gs>#私密 #spaced-repetition #主动回忆 #费曼学习法</new-tags>'));
+  requests[0].send(completed);
+  requests[0].end();
+  await job;
+
+  assert.equal(state.node('#aiReviewResult').val(), 'How spaced repetition works.\n\n#间隔重复');
+  assert.equal(state.node('#aiProposedTags').prop('hidden'), false);
+  assert.deepEqual(plain(state.local.memosAIReview.proposedTags), ['主动回忆', '费曼学习法']);
+  assert.deepEqual(plain(state.local.memosAIReview.selectedTags), []);
+  assert.match(state.node('#aiProposedTagList').html(), /#主动回忆/);
+  assert.doesNotMatch(state.node('#aiProposedTagList').html(), /#私密/);
+
+  state.context.AIReview.toggleProposedTag('主动回忆');
+  assert.deepEqual(plain(state.local.memosAIReview.selectedTags), ['主动回忆']);
+  const reopened = harness({
+    content: 'How spaced repetition works with active recall.',
+    local: state.local
+  });
+  assert.deepEqual(plain(reopened.local.memosAIReview.selectedTags), ['主动回忆']);
+  assert.match(reopened.node('#aiProposedTagList').html(), /data-tag="主动回忆" aria-pressed="true"/);
+
+  reopened.node('#aiReviewReplace').click();
+  await flush();
+  assert.equal(reopened.node('#content').val(), 'How spaced repetition works.\n\n#间隔重复 #主动回忆');
+  assert.ok(
+    reopened.local.memosTagVocabulary.some(entry => entry.tag === '主动回忆'),
+    'confirmed proposed tag is persisted to the vocabulary'
+  );
+  assert.ok(
+    !reopened.local.memosTagVocabulary.some(entry => entry.tag === '费曼学习法'),
+    'unselected proposed tag is not added to the vocabulary'
+  );
+  assert.equal(reopened.node('#aiProposedTags').prop('hidden'), true);
+  reopened.node('#aiUndo').click();
+  assert.equal(reopened.node('#content').val(), 'How spaced repetition works with active recall.');
+});
+
+test('toggling a proposed tag invalidates visibility confirmation and blocked adoption does not save the tag to vocabulary', async () => {
+  const draft = 'Draft note';
+  const { context, node, storage } = await popupWithAI(draft, {
+    showtag: 'publish',
+    memo_lock: 'PRIVATE',
+    memosTagVocabulary: [{ tag: '学习', aliases: [] }]
+  });
+  context.AIReview.show(draft, 'Organized note #publish', 'organize', false, ['主动回忆']);
+  context.AIReview.toggleProposedTag('主动回忆');
+
+  node('#aiReviewReplace').click();
+  await flush();
+  assert.equal(node('#aiVisibilityConfirmation').prop('hidden'), false);
+  assert.equal(node('#content').val(), draft);
+  assert.ok(
+    !storage.memosTagVocabulary.some(entry => entry.tag === '主动回忆'),
+    'blocked adoption must not add the tag to vocabulary'
+  );
+
+  context.AIReview.toggleProposedTag('主动回忆');
+  assert.equal(node('#aiVisibilityConfirmation').prop('hidden'), true, 'toggling a tag invalidates prior confirmation');
+  context.AIReview.toggleProposedTag('主动回忆');
+  node('#aiReviewReplace').click();
+  node('#aiConfirmAdoption').click();
+  await flush();
+  assert.equal(node('#content').val(), 'Organized note #publish\n\n#主动回忆');
+  assert.ok(storage.memosTagVocabulary.some(entry => entry.tag === '主动回忆'));
+});

@@ -577,5 +577,41 @@
   },
   "aiOutputLanguageSource": {
     "message": "常に原文の言語"
+  },
+  "aiProposedTagsLabel": {
+    "message": "AI が提案した新しいタグ（選択すると採用時に本文へ追加し語彙へ登録）"
+  },
+  "aiResultAppliedWithTags": {
+    "message": "AI の結果を採用し、{tags} をタグ語彙に追加しました。"
+  },
+  "tagAliasExpanded": {
+    "message": "語彙から一致：{tags}"
+  },
+  "tagVocabTitle": {
+    "message": "個人タグ語彙"
+  },
+  "tagVocabLabel": {
+    "message": "標準タグと検索エイリアス（1 行 1 件：#標準タグ = 別名1, 別名2）"
+  },
+  "tagVocabPlaceholder": {
+    "message": "#間隔反復 = spaced repetition, 间隔重复, spaced-repetition\n#Anki = anki\n#知識管理"
+  },
+  "tagVocabHelp": {
+    "message": "文章を整理では登録済みの標準タグを優先し、新しい候補はプレビューで確認後に追加します。別名で検索すると標準タグや旧タグもまとめて検索します。ローカルに保存されます。"
+  },
+  "tagVocabImport": {
+    "message": "アカウントから取り込む"
+  },
+  "tagVocabInvalid": {
+    "message": "{line} 行目のタグ形式が無効です：{value}。保存していません。"
+  },
+  "tagVocabSavedRuleNote": {
+    "message": "保存しました（公開範囲ルールに一致するタグは AI に渡されません）"
+  },
+  "tagVocabImported": {
+    "message": "{n} 件のタグを読み込みました。確認して「保存」を押してください。"
+  },
+  "tagVocabImportNone": {
+    "message": "追加できる新しいタグはありません。"
   }
 }

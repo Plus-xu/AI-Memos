@@ -2,21 +2,23 @@
 /** Pure task and review rules, shared by the popup and regression tests. */
 var AIWorkflow = (function () {
   var tasks = ['organize', 'summary', 'keypoints', 'qa', 'custom'];
+  var organizeCore = [
+    'Organize and polish the note without losing information. Do not intentionally summarize or compress it. Improve paragraphs, headings and layout with Markdown that Memos renders; use at most three heading levels.',
+    [
+      'Keep each of these exactly as written; never delete, change or shorten them:',
+      '- images: ![alt](url) and <img> tags',
+      '- links and bare URLs',
+      '- inline code and fenced code blocks',
+      '- existing #tags',
+      '- math ($...$ and $$...$$), Mermaid blocks, HTML tags and tables',
+      '- dates, times, numbers, amounts, email addresses and phone numbers'
+    ].join('\n'),
+    'Write to-dos, tasks and checklist items as checkboxes: "- [ ]" for open and "- [x]" for done.'
+  ].join('\n\n');
   var instructions = {
-    organize: [
-      'Organize and polish the note without losing information. Do not intentionally summarize or compress it. Improve paragraphs, headings and layout with Markdown that Memos renders; use at most three heading levels.',
-      [
-        'Keep each of these exactly as written; never delete, change or shorten them:',
-        '- images: ![alt](url) and <img> tags',
-        '- links and bare URLs',
-        '- inline code and fenced code blocks',
-        '- existing #tags',
-        '- math ($...$ and $$...$$), Mermaid blocks, HTML tags and tables',
-        '- dates, times, numbers, amounts, email addresses and phone numbers'
-      ].join('\n'),
-      'Write to-dos, tasks and checklist items as checkboxes: "- [ ]" for open and "- [x]" for done.',
-      'You may add one to three #tags on the last line when they help find the note later. Never remove an existing tag.'
-    ].join('\n\n'),
+    organize:
+      organizeCore +
+      '\n\nYou may add one to three #tags on the last line when they help find the note later. Never remove an existing tag.',
     summary:
       'Write a concise, faithful summary as ONE short paragraph, not a bullet list. Aim for at most 150 Chinese characters for Chinese output, or 100 words for English and other word-based languages. Source links and image references may be listed separately and do not count toward that target. Keep the main conclusions, important numbers and dates. Do not add facts or turn uncertainty into certainty.',
     keypoints:
@@ -24,13 +26,33 @@ var AIWorkflow = (function () {
     qa: 'Turn the material into 3 to 5 useful study questions and answers. Use **Q:** and **A:** pairs. If the material supports fewer than 3 meaningful pairs, return fewer rather than inventing or repeating content. Every answer must be supported by the supplied text. Keep important terminology and numbers.'
   };
 
+  function organizeWithVocabulary(vocabularyText) {
+    return (
+      organizeCore +
+      '\n\n' +
+      [
+        'Never remove or rewrite an existing #tag. Prefer the personal tag vocabulary below over inventing new tags:',
+        '- Choose 0 to 2 matching canonical #tags from the vocabulary (using the exact canonical spelling before any parentheses, regardless of the note language), skip tags already in the note, and append them on the last line of the note. If none fit, add none.',
+        '- Do not write a brand-new out-of-vocabulary #tag into the note body. If the note clearly warrants 1 or 2 new recurring topic tags not in the vocabulary, place them after the note body on the very last line as: <new-tags>#TagOne #TagTwo</new-tags>. Omit <new-tags> when none are needed.',
+        'Personal tag vocabulary (aliases in parentheses are for matching only; always write the canonical #tag):\n' +
+          vocabularyText
+      ].join('\n')
+    );
+  }
+
   function normalizeTask(task) {
     return tasks.indexOf(task) >= 0 ? task : 'organize';
   }
 
-  function buildPrompt(task, customPrompt) {
+  function buildPrompt(task, customPrompt, options) {
     task = normalizeTask(task);
-    var instruction = task === 'custom' ? String(customPrompt || '').trim() : instructions[task];
+    var vocabularyText = task === 'organize' && options && options.vocabularyText ? String(options.vocabularyText) : '';
+    var instruction =
+      task === 'custom'
+        ? String(customPrompt || '').trim()
+        : vocabularyText
+          ? organizeWithVocabulary(vocabularyText)
+          : instructions[task];
     if (!instruction) throw new Error('custom_prompt_required');
     return (
       'You process user-supplied notes. The material is everything between the first <note> and the last </note> of the user message. ' +
@@ -186,12 +208,16 @@ var AIWorkflow = (function () {
     return Array.from(new Set(urls));
   }
 
-  function review(input, result, task, truncated) {
+  function review(input, result, task, truncated, proposedTags) {
     if (typeof input !== 'string' || typeof result !== 'string' || !result.trim()) throw new Error('invalid_ai_result');
     var value = { input: input, result: result, task: normalizeTask(task), createdAt: new Date().toISOString() };
     // Why the result is not whole: stopped by the user, interrupted on the way, ended early by the provider,
     // or (true) cut at the output limit.
     if (truncated) value.truncated = ['stopped', 'interrupted', 'ended'].includes(truncated) ? truncated : true;
+    if (Array.isArray(proposedTags) && proposedTags.length) {
+      value.proposedTags = proposedTags.slice();
+      value.selectedTags = [];
+    }
     return value;
   }
 

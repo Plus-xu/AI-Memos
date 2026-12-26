@@ -1,8 +1,10 @@
-/* global DraftStorage, MemoTags, MemosAPI, ModelCatalog, cacheCurrentProviderForm, extractLLMErrorMessage, getCurrentFormConfig, persistLLMState, rebuildModelChoices, uiMessage */
+/* global DraftStorage, MemoTags, MemosAPI, ModelCatalog, TagVocab, cacheCurrentProviderForm, extractLLMErrorMessage, getCurrentFormConfig, persistLLMState, rebuildModelChoices, uiMessage */
 document.addEventListener('DOMContentLoaded', () => {
   const el = id => document.getElementById(id);
   let savedUrl = '',
     savedToken = '',
+    savedUserName = '',
+    lastSavedVocab = '',
     refreshId = 0;
   DraftStorage.get('sync', {
     apiUrl: '',
@@ -14,6 +16,7 @@ document.addEventListener('DOMContentLoaded', () => {
   }).then(info => {
     savedUrl = info.apiUrl;
     savedToken = info.apiTokens;
+    savedUserName = info.userName;
     el('apiUrl').value = savedUrl;
     if (savedToken) el('apiTokens').placeholder = uiMessage('modelSavedKey');
     el('hideInput').value = info.hidetag;
@@ -21,6 +24,19 @@ document.addEventListener('DOMContentLoaded', () => {
     el('connectionStatus').textContent = [info.userName, info.memosVersion && 'Memos ' + info.memosVersion]
       .filter(Boolean)
       .join(' · ');
+  });
+  TagVocab.load()
+    .then(entries => {
+      lastSavedVocab = TagVocab.format(entries);
+      el('tagVocabInput').value = lastSavedVocab;
+    })
+    .catch(() => {});
+  chrome.storage.onChanged?.addListener((changes, area) => {
+    if (area === 'local' && changes[TagVocab.STORAGE_KEY]) {
+      const updated = TagVocab.format(changes[TagVocab.STORAGE_KEY].newValue);
+      if (el('tagVocabInput').value === lastSavedVocab) el('tagVocabInput').value = updated;
+      lastSavedVocab = updated;
+    }
   });
   el('connectionForm').onsubmit = async event => {
     event.preventDefault();
@@ -47,6 +63,7 @@ document.addEventListener('DOMContentLoaded', () => {
       });
       savedUrl = apiUrl;
       savedToken = apiTokens;
+      savedUserName = user.userName;
       el('apiTokens').value = '';
       el('apiTokens').placeholder = uiMessage('modelSavedKey');
       status.textContent = [uiMessage('settingsSaved'), user.userName, profile.version && 'Memos ' + profile.version]
@@ -76,6 +93,75 @@ document.addEventListener('DOMContentLoaded', () => {
       $.message({ message: uiMessage('settingsSaved') });
     } catch (_) {
       $.message({ message: uiMessage('settingsSaveFailed') });
+    }
+  };
+  el('saveTagVocab').onclick = async () => {
+    const status = el('tagVocabStatus');
+    const parsed = TagVocab.parseText(el('tagVocabInput').value);
+    if (parsed.invalid.length) {
+      status.textContent = uiMessage('tagVocabInvalid')
+        .replace('{line}', String(parsed.invalid[0].line))
+        .replace('{value}', () => parsed.invalid[0].raw.slice(0, 60));
+      return;
+    }
+    try {
+      const saved = await TagVocab.save(parsed.entries);
+      const formatted = TagVocab.format(saved);
+      el('tagVocabInput').value = formatted;
+      lastSavedVocab = formatted;
+      const rules = { hidetag: el('hideInput').value, showtag: el('showInput').value };
+      const skipped = saved.some(entry => MemoTags.matchesRule(entry.tag, rules));
+      status.textContent = uiMessage(skipped ? 'tagVocabSavedRuleNote' : 'settingsSaved');
+    } catch (_) {
+      status.textContent = uiMessage('settingsSaveFailed');
+    }
+  };
+  el('importAccountTags').onclick = async () => {
+    const status = el('tagVocabStatus');
+    const button = el('importAccountTags');
+    const apiUrl = MemosAPI.normalizeBaseUrl(savedUrl);
+    if (!apiUrl || !savedToken) {
+      status.textContent = uiMessage('connectMemos');
+      return;
+    }
+    const parsed = TagVocab.parseText(el('tagVocabInput').value);
+    if (parsed.invalid.length) {
+      status.textContent = uiMessage('tagVocabInvalid')
+        .replace('{line}', String(parsed.invalid[0].line))
+        .replace('{value}', () => parsed.invalid[0].raw.slice(0, 60));
+      return;
+    }
+    button.disabled = true;
+    status.textContent = uiMessage('working');
+    try {
+      const info = { apiUrl, apiTokens: savedToken, userName: savedUserName };
+      let accountTags = await MemosAPI.userTags(info);
+      if (!accountTags) {
+        const memos = (await MemosAPI.listMemos(info)).filter(
+          memo => memo.state !== 'ARCHIVED' && memo.rowStatus !== 'ARCHIVED'
+        );
+        accountTags = Array.from(new Set(memos.flatMap(memo => (Array.isArray(memo.tags) ? memo.tags : [])))).sort();
+      }
+      const rules = { hidetag: el('hideInput').value, showtag: el('showInput').value };
+      const existing = new Set(parsed.entries.map(entry => entry.tag.toLocaleLowerCase()));
+      const additions = [];
+      for (const tag of accountTags) {
+        if (!MemoTags.isValidTag(tag) || MemoTags.matchesRule(tag, rules)) continue;
+        const lower = tag.toLocaleLowerCase();
+        if (existing.has(lower)) continue;
+        existing.add(lower);
+        additions.push({ tag, aliases: [] });
+      }
+      if (!additions.length) {
+        status.textContent = uiMessage('tagVocabImportNone');
+        return;
+      }
+      el('tagVocabInput').value = TagVocab.format(parsed.entries.concat(additions));
+      status.textContent = uiMessage('tagVocabImported').replace('{n}', String(additions.length));
+    } catch (error) {
+      status.textContent = uiMessage(error.status === 401 ? 'invalidToken' : 'getTabFailed');
+    } finally {
+      button.disabled = false;
     }
   };
   el('refreshModels').onclick = async () => {

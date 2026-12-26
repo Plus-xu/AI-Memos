@@ -1,4 +1,4 @@
-/* global AIReview, DraftEditor, DraftStorage, MemoIndex, MemoTags, MemosAPI, StagedFiles, Workspace, uiMessage */
+/* global AIReview, DraftEditor, DraftStorage, MemoIndex, MemoTags, MemosAPI, StagedFiles, TagVocab, Workspace, uiMessage */
 /* exported resolveVisibility, clearMemoList, renderMemoList, appendMemoList, closeTagList, refreshSaveButton */
 function relativeTime(value, lang, now) {
   var time = value === '' || value == null ? NaN : new Date(value).getTime();
@@ -438,11 +438,28 @@ function closeTagList() {
   $('#taglist').prop('hidden', true).html('');
 }
 
-function drawTagList(tags) {
-  if (!tags.length) return closeTagList();
+function drawTagList(tags, vocab) {
+  var entries = Array.isArray(vocab) ? vocab : [];
+  var seen = new Set();
   var html = '';
-  for (var i = 0; i < tags.length; i++)
-    html += '<button type="button" class="item-container">' + escapeHtml('#' + tags[i]) + '</button>';
+  for (var i = 0; i < entries.length; i++) {
+    var entry = entries[i];
+    if (!entry || !entry.tag || seen.has(entry.tag)) continue;
+    seen.add(entry.tag);
+    var title = entry.aliases && entry.aliases.length ? ' title="' + escapeHtml(entry.aliases.join(', ')) + '"' : '';
+    html +=
+      '<button type="button" class="item-container vocab-tag"' +
+      title +
+      '>' +
+      escapeHtml('#' + entry.tag) +
+      '</button>';
+  }
+  for (var j = 0; j < tags.length; j++) {
+    if (seen.has(tags[j])) continue;
+    seen.add(tags[j]);
+    html += '<button type="button" class="item-container">' + escapeHtml('#' + tags[j]) + '</button>';
+  }
+  if (!html) return closeTagList();
   $('#taglist').html(html);
 }
 
@@ -450,9 +467,16 @@ function drawTagList(tags) {
 function refreshTagList(info) {
   if (!tagListOpen) return;
   var run = tagListRun;
-  MemoIndex.tags(info).then(
-    function (tags) {
-      if (tagListOpen && run === tagListRun) drawTagList(tags);
+  Promise.all([
+    MemoIndex.tags(info),
+    typeof TagVocab !== 'undefined'
+      ? TagVocab.load().catch(function () {
+          return [];
+        })
+      : Promise.resolve([])
+  ]).then(
+    function (pair) {
+      if (tagListOpen && run === tagListRun) drawTagList(pair[0], pair[1]);
     },
     function () {}
   );
@@ -471,20 +495,30 @@ $('#tags').click(() => {
     .prop('hidden', false);
   get_info(async info => {
     if (!current()) return;
+    const vocab = typeof TagVocab !== 'undefined' ? await TagVocab.load().catch(() => []) : [];
+    if (!current()) return;
     if (!info.status) {
+      if (vocab.length) {
+        drawTagList([], vocab);
+        return;
+      }
       closeTagList();
       $.message({ message: uiMessage('connectMemos') });
       return;
     }
     try {
       const tags = await MemoIndex.tags(info, fresh => {
-        if (current()) drawTagList(fresh);
+        if (current()) drawTagList(fresh, vocab);
       });
       if (!current()) return;
-      drawTagList(tags);
-      if (!tags.length) $.message({ message: uiMessage('noTagsFound') });
+      drawTagList(tags, vocab);
+      if (!tags.length && !vocab.length) $.message({ message: uiMessage('noTagsFound') });
     } catch (error) {
       if (!current()) return;
+      if (vocab.length) {
+        drawTagList([], vocab);
+        return;
+      }
       closeTagList();
       showApiError('Tags', error, uiMessage('getTabFailed'));
     }

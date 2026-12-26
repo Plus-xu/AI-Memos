@@ -577,5 +577,41 @@
   },
   "aiOutputLanguageSource": {
     "message": "始终保持原文语言"
+  },
+  "aiProposedTagsLabel": {
+    "message": "AI 提议的新标签（选中后随采用写入笔记并加入个人词表）"
+  },
+  "aiResultAppliedWithTags": {
+    "message": "已采用 AI 结果，并将 {tags} 加入个人词表。"
+  },
+  "tagAliasExpanded": {
+    "message": "按词表匹配：{tags}"
+  },
+  "tagVocabTitle": {
+    "message": "个人标签词表"
+  },
+  "tagVocabLabel": {
+    "message": "主标签与检索别名（每行一条：#主标签 = 别名1, 别名2）"
+  },
+  "tagVocabPlaceholder": {
+    "message": "#间隔重复 = spaced repetition, 间隔复习, spaced-repetition\n#Anki = anki\n#基层治理"
+  },
+  "tagVocabHelp": {
+    "message": "整理格式会优先选用词表主标签，新概念仅在预览中提议，确认后才写入并加入词表。查找时输入任一别名会一并匹配主标签和登记过的旧标签。保存在本机。"
+  },
+  "tagVocabImport": {
+    "message": "从账号导入已有标签"
+  },
+  "tagVocabInvalid": {
+    "message": "第 {line} 行标签格式无效：{value}。未保存。"
+  },
+  "tagVocabSavedRuleNote": {
+    "message": "已保存（命中可见范围规则的标签不会提供给 AI）"
+  },
+  "tagVocabImported": {
+    "message": "已填入 {n} 个账号标签，整理后点击“保存”生效。"
+  },
+  "tagVocabImportNone": {
+    "message": "账号里没有可补充的新标签。"
   }
 }

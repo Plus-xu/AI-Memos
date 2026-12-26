@@ -84,6 +84,17 @@
           </div>
         </section>
         <section class="settings-card">
+          <h2 data-feature-message="tagVocabTitle"></h2>
+          <label for="tagVocabInput" data-feature-message="tagVocabLabel"></label
+          ><textarea id="tagVocabInput" rows="5" maxlength="16000" data-placeholder="tagVocabPlaceholder"></textarea
+          ><small data-feature-message="tagVocabHelp"></small>
+          <div class="row wrap">
+            <button id="saveTagVocab" data-feature-message="saveBtn"></button
+            ><button id="importAccountTags" class="text-button" data-feature-message="tagVocabImport"></button
+            ><span id="tagVocabStatus" role="status"></span>
+          </div>
+        </section>
+        <section class="settings-card">
           <h2 data-feature-message="captureSettings"></h2>
           <label for="clipTemplate" data-feature-message="clipTemplateLabel"></label
           ><textarea id="clipTemplate" rows="4" maxlength="8000"></textarea
@@ -140,6 +151,7 @@
     <script src="js/memos-api.js"></script>
     <script src="js/draft-storage.js"></script>
     <script src="js/memo-tags.js"></script>
+    <script src="js/tag-vocab.js"></script>
     <script src="js/settings.js"></script>
   </body>
 </html>

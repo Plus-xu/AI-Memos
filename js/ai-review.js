@@ -1,4 +1,4 @@
-/* global AIWorkflow, DraftStorage, Workspace, getLLMMessage, memoSaveInProgress */
+/* global AIWorkflow, DraftStorage, TagVocab, Workspace, getLLMMessage, memoSaveInProgress */
 /* exported AIReview */
 /** AI responses remain separate from the draft until explicitly adopted. */
 var AIReview = (function () {
@@ -16,6 +16,75 @@ var AIReview = (function () {
 
   function message(key) {
     return getLLMMessage(key, key);
+  }
+
+  function escapeHtml(value) {
+    return String(value || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function selectedProposedTags() {
+    if (!currentReview || !Array.isArray(currentReview.proposedTags) || !Array.isArray(currentReview.selectedTags))
+      return [];
+    return currentReview.selectedTags.filter(function (tag) {
+      return currentReview.proposedTags.includes(tag);
+    });
+  }
+
+  function composedResult() {
+    if (!currentReview) return '';
+    var selected = selectedProposedTags();
+    if (!selected.length || typeof TagVocab === 'undefined') return currentReview.result;
+    return TagVocab.appendTags(currentReview.result, selected);
+  }
+
+  function renderProposedTags() {
+    var proposed =
+      !streaming && currentReview && Array.isArray(currentReview.proposedTags) ? currentReview.proposedTags : [];
+    $('#aiProposedTags').prop('hidden', !proposed.length);
+    if (!proposed.length) {
+      $('#aiProposedTagList').html('');
+      return;
+    }
+    var selected = new Set(selectedProposedTags());
+    var html = proposed
+      .map(function (tag) {
+        var pressed = selected.has(tag) ? 'true' : 'false';
+        return (
+          '<button type="button" class="proposed-tag-chip" data-tag="' +
+          escapeHtml(tag) +
+          '" aria-pressed="' +
+          pressed +
+          '">' +
+          escapeHtml('#' + tag) +
+          '</button>'
+        );
+      })
+      .join('');
+    $('#aiProposedTagList').html(html);
+  }
+
+  function toggleProposedTag(tag) {
+    if (
+      streaming ||
+      busy ||
+      !currentReview ||
+      !Array.isArray(currentReview.proposedTags) ||
+      !currentReview.proposedTags.includes(tag)
+    )
+      return;
+    var selected = selectedProposedTags();
+    var index = selected.indexOf(tag);
+    if (index >= 0) selected.splice(index, 1);
+    else selected.push(tag);
+    currentReview.selectedTags = selected;
+    persist();
+    renderProposedTags();
+    renderWarning();
   }
 
   function persist() {
@@ -64,15 +133,17 @@ var AIReview = (function () {
     var empty = !review || !review.result.trim();
     const draft = $('#content').val();
     const canAdopt = !busy && !empty && typeof Workspace !== 'undefined' && Workspace.isVisibilityReady();
+    const effectiveResult = review ? composedResult() : '';
     if (
       pendingAdoption &&
-      (!canAdopt || draft !== pendingAdoption.transaction.before || review.result !== pendingAdoption.result)
+      (!canAdopt || draft !== pendingAdoption.transaction.before || effectiveResult !== pendingAdoption.result)
     ) {
       askForAdoption(null);
     }
     if (review && draft !== review.input) warnings.push(message('aiEditConflict'));
     if (review && review.truncated) warnings.push(message(AIWorkflow.incompleteMessage(review.truncated)));
-    if (review && AIWorkflow.missingReferences(review).length) warnings.push(message('aiMissingLinks'));
+    if (review && AIWorkflow.missingReferences({ input: review.input, result: effectiveResult }).length)
+      warnings.push(message('aiMissingLinks'));
     $('#aiReviewWarning').text(warnings.join(' ')).prop('hidden', !warnings.length);
     $('#aiReviewReplace').prop('disabled', !canAdopt || draft !== review.input);
     $('#aiReviewAppend').prop('disabled', !canAdopt);
@@ -88,6 +159,7 @@ var AIReview = (function () {
     if (!streaming && currentReview) put($('#aiReviewResult')[0], currentReview.result);
     $('#aiReviewResult').prop('readOnly', !!streaming);
     $('#aiReviewDiscard').prop('disabled', !!streaming);
+    renderProposedTags();
     renderWarning();
     refreshTaskHint();
   }
@@ -105,7 +177,32 @@ var AIReview = (function () {
    */
   function storedReview(value) {
     if (!value || typeof value.input !== 'string' || typeof value.result !== 'string') return null;
-    return Object.assign({}, value, { result: held(value.result) });
+    var restored = Object.assign({}, value, { result: held(value.result) });
+    if (Array.isArray(value.proposedTags)) {
+      var proposed = Array.from(
+        new Set(
+          value.proposedTags.filter(function (tag) {
+            return typeof tag === 'string' && tag.trim();
+          })
+        )
+      );
+      if (proposed.length) {
+        restored.proposedTags = proposed;
+        restored.selectedTags = Array.isArray(value.selectedTags)
+          ? Array.from(
+              new Set(
+                value.selectedTags.filter(function (tag) {
+                  return proposed.includes(tag);
+                })
+              )
+            )
+          : [];
+      } else {
+        delete restored.proposedTags;
+        delete restored.selectedTags;
+      }
+    }
+    return restored;
   }
 
   function storedTransaction(value) {
@@ -113,8 +210,8 @@ var AIReview = (function () {
     return Object.assign({}, value, { after: held(value.after) });
   }
 
-  function show(input, result, task, truncated) {
-    currentReview = AIWorkflow.review(input, result, task, truncated);
+  function show(input, result, task, truncated, proposedTags) {
+    currentReview = AIWorkflow.review(input, result, task, truncated, proposedTags);
     // Kept as the draft will hold it: an adoption can be undone while the draft is still what it wrote.
     currentReview.result = held(currentReview.result);
     streaming = null;
@@ -269,7 +366,13 @@ var AIReview = (function () {
     )
       return;
     try {
-      const transaction = AIWorkflow.apply(currentReview, $('#content').val(), mode);
+      const selected = selectedProposedTags();
+      const resultText = composedResult();
+      const transaction = AIWorkflow.apply(
+        Object.assign({}, currentReview, { result: resultText }),
+        $('#content').val(),
+        mode
+      );
       const visibility = Workspace.widerVisibility(transaction.before, transaction.after);
       const approved =
         approval &&
@@ -278,16 +381,32 @@ var AIReview = (function () {
         transaction.after === approval.transaction.after &&
         Object.keys(visibility).every(key => visibility[key] === approval.visibility[key]);
       if (!approved && (visibility || approval)) {
-        askForAdoption(visibility ? { mode, transaction, visibility, result: currentReview.result } : null);
+        askForAdoption(visibility ? { mode, transaction, visibility, result: resultText } : null);
         return;
       }
       askForAdoption(null);
       lastTransaction = transaction;
       $('#content').val(lastTransaction.after).trigger('input');
+      if (selected.length && typeof TagVocab !== 'undefined') {
+        TagVocab.addTags(selected).catch(function () {
+          $.message({ message: message('draftSaveFailed') });
+        });
+      }
       currentReview = null;
       persist();
       render();
-      $.message({ message: message('aiResultApplied') });
+      $.message({
+        message: selected.length
+          ? message('aiResultAppliedWithTags').replace(
+              '{tags}',
+              selected
+                .map(function (tag) {
+                  return '#' + tag;
+                })
+                .join(' ')
+            )
+          : message('aiResultApplied')
+      });
     } catch (_) {
       askForAdoption(null);
       $.message({ message: message('aiEditConflict') });
@@ -404,6 +523,9 @@ var AIReview = (function () {
     $('#aiCancelAdoption').click(function () {
       askForAdoption(null);
     });
+    $('#aiProposedTagList').on('click', '.proposed-tag-chip', function () {
+      toggleProposedTag($(this).attr('data-tag'));
+    });
     $('#aiReviewDiscard').click(function () {
       if (streaming) return;
       currentReview = null;
@@ -431,6 +553,7 @@ var AIReview = (function () {
     init: init,
     show: show,
     stream: stream,
+    toggleProposedTag: toggleProposedTag,
     refresh: renderWarning,
     refreshTaskHint: refreshTaskHint,
     refreshTexts: refreshTexts,

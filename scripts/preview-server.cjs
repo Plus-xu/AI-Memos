@@ -42,6 +42,10 @@ function chromeRuntime(messages) {
     },
     local: {
       memosAITask: 'organize', memosAIReview: null, memosAIUndo: null,
+      memosTagVocabulary: [
+        { tag: '学习', aliases: ['learning', 'study'] },
+        { tag: '基层治理', aliases: ['governance', 'community governance'] }
+      ],
       memosDraft: { open_action: 'save_text', open_content: '数字化治理阅读笔记：\\n1. 服务流程应以群众需求为导向。\\n2. 数据共享需要明确责任和边界。\\n\\n来源：https://example.org/articles/digital-governance\\n#学习 #素材' },
       llmTaskPresets: [
         { name: '阅读摘要', task: 'summary', prompt: '', provider: 'openai', model: 'gpt-6.2-sol', customModel: '' },
@@ -196,6 +200,7 @@ function requestRuntime() {
     else if (/concise.*summary|阅读摘要|摘要/i.test(instructions)) result = '数字化治理应以群众需求为导向，并在推进跨部门数据共享时明确责任边界、建立纠错机制。';
     else result = '## 数字化治理阅读笔记\\n\\n1. **服务导向**：服务流程应以群众需求为导向。\\n2. **责任边界**：数据共享需要明确责任和边界。\\n\\n#学习 #素材';
     if (links.length) result += '\\n\\n来源：\\n' + links.map(link => '- ' + link).join('\\n');
+    if (instructions.includes('Personal tag vocabulary')) result += '\\n<new-tags>#数字化治理</new-tags>';
     return { output_text: result, output: [{ type: 'message', content: [{ type: 'output_text', text: result }] }], choices: [{ message: { content: result } }], candidates: [{ content: { parts: [{ text: result }] } }], content: [{ type: 'text', text: result }] };
   }
   function memosResult(route, method, body, params) {
@@ -203,9 +208,9 @@ function requestRuntime() {
     if (route === 'instance/profile') return { version: '26.11.1' };
     if (route === 'memos' && method === 'GET') {
       const filter = params.get('filter') || '', keyword = filter.match(/content\\.contains\\(("(?:\\\\.|[^"\\\\])*")\\)/);
-      const tag = filter.match(/("(?:\\\\.|[^"\\\\])*") in tags/);
+      const tags = Array.from(filter.matchAll(/("(?:\\\\.|[^"\\\\])*") in tags/g), hit => JSON.parse(hit[1]));
       return { memos: Array.from(preview.memos.values()).filter(m => m.state !== 'ARCHIVED' &&
-        (!keyword || m.content.includes(JSON.parse(keyword[1]))) && (!tag || m.tags?.includes(JSON.parse(tag[1])))), nextPageToken:'' };
+        (!keyword || m.content.includes(JSON.parse(keyword[1]))) && (!tags.length || tags.some(tag => m.tags?.includes(tag)))), nextPageToken:'' };
     }
     if (route === 'memos' && method === 'POST') {
       if (preview.failSave) { preview.failSave = false; throw { status: 429, message: '模拟保存失败：达到用量限制', details: [{ reason: 'QUOTA_EXCEEDED' }] }; }

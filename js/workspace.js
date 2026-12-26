@@ -1,4 +1,4 @@
-/* global AIReview, DraftEditor, DraftStorage, MemoIndex, MemosAPI, StagedFiles, appendMemoList, clearMemoList, closeTagList, dismissArchiveNotice, get_info, refreshSaveButton, renderMemoList, resolveVisibility, showApiError, uiMessage */
+/* global AIReview, DraftEditor, DraftStorage, MemoIndex, MemosAPI, StagedFiles, TagVocab, appendMemoList, clearMemoList, closeTagList, dismissArchiveNotice, get_info, refreshSaveButton, renderMemoList, resolveVisibility, showApiError, uiMessage */
 /* exported Workspace */
 /** Shared editor navigation, destinations, server search and local clip history. */
 var Workspace = (function () {
@@ -214,6 +214,8 @@ var Workspace = (function () {
     results = [];
     el('searchMore').hidden = true;
     el('searchStatus').textContent = '';
+    el('searchTagHint').hidden = true;
+    el('searchTagHint').textContent = '';
     dismissArchiveNotice();
     clearMemoList();
     return listGeneration;
@@ -252,16 +254,32 @@ var Workspace = (function () {
       el('searchStatus').textContent = uiMessage('connectMemos');
       return;
     }
+    let run;
     if (!more) {
       resetSearch();
+      run = ++searchGeneration;
       const keyword = el('searchQuery').value.trim(),
-        tagValue = el('searchTag').value.trim().replace(/^#/, '');
+        tagInput = el('searchTag').value.trim();
       const terms = [];
       if (keyword) terms.push(MemosAPI.buildContentFilter(keyword));
-      if (tagValue) terms.push(JSON.stringify(tagValue) + ' in tags');
+      if (tagInput) {
+        const vocab = typeof TagVocab !== 'undefined' ? await TagVocab.load().catch(() => []) : [];
+        if (run !== searchGeneration) return;
+        const raw = tagInput.replace(/^#/, '');
+        const expanded = typeof TagVocab !== 'undefined' ? TagVocab.expandSearchTags(tagInput, vocab) : [raw];
+        const tagFilter =
+          typeof TagVocab !== 'undefined' ? TagVocab.buildTagFilter(expanded) : JSON.stringify(raw) + ' in tags';
+        if (tagFilter) terms.push(tagFilter);
+        const showHint = expanded.length > 1 || (expanded.length === 1 && expanded[0] !== raw);
+        el('searchTagHint').textContent = showHint
+          ? uiMessage('tagAliasExpanded').replace('{tags}', expanded.map(tag => '#' + tag).join(' · '))
+          : '';
+        el('searchTagHint').hidden = !showHint;
+      }
       query = terms.join(' && ');
+    } else {
+      run = ++searchGeneration;
     }
-    const run = ++searchGeneration;
     const filter = new URLSearchParams({ pageSize: '25' });
     if (query) filter.set('filter', query);
     if (more && nextPage) filter.set('pageToken', nextPage);

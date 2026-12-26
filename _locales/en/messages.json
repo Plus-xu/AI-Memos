@@ -577,5 +577,41 @@
   },
   "aiOutputLanguageSource": {
     "message": "Always the note's language"
+  },
+  "aiProposedTagsLabel": {
+    "message": "AI suggested new tags (selected tags are added to this note and your vocabulary on adopt)"
+  },
+  "aiResultAppliedWithTags": {
+    "message": "AI result adopted and {tags} added to your tag vocabulary."
+  },
+  "tagAliasExpanded": {
+    "message": "Matching vocabulary tags: {tags}"
+  },
+  "tagVocabTitle": {
+    "message": "Tag vocabulary"
+  },
+  "tagVocabLabel": {
+    "message": "Canonical tags and search aliases (one per line: #tag = alias 1, alias 2)"
+  },
+  "tagVocabPlaceholder": {
+    "message": "#spaced-repetition = 间隔重复, spaced repetition\n#Anki = anki\n#knowledge-management"
+  },
+  "tagVocabHelp": {
+    "message": "Organize prefers your canonical tags and proposes new topics in review before adding them. Searching any alias also matches the canonical tag and listed legacy tags. Stored locally."
+  },
+  "tagVocabImport": {
+    "message": "Import account tags"
+  },
+  "tagVocabInvalid": {
+    "message": "Line {line} is not a valid tag: {value}. Nothing was saved."
+  },
+  "tagVocabSavedRuleNote": {
+    "message": "Saved (tags matching visibility rules are excluded from AI prompts)"
+  },
+  "tagVocabImported": {
+    "message": "Added {n} account tags to the editor. Review and click Save to keep them."
+  },
+  "tagVocabImportNone": {
+    "message": "No new account tags to import."
   }
 }

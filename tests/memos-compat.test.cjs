@@ -1700,3 +1700,56 @@ test('an upload the server refuses as too large makes the popup ask for the limi
   assert.equal(popup.storage.memosUploadLimits[scope].bytes, 4 * MB);
   assert.equal(popup.node('#content').val(), 'draft text');
 });
+
+test('tag search expands bilingual aliases into a Memos OR tag filter and shows a hint', async () => {
+  const queries = [];
+  const popup = await loadPopup(
+    {
+      listMemoPage: async (_, query) => {
+        queries.push(query);
+        return { memos: [], next: '' };
+      }
+    },
+    {
+      memosTagVocabulary: [{ tag: '间隔重复', aliases: ['spaced repetition', '间隔复习', 'spaced-repetition'] }]
+    }
+  );
+  popup.node('#searchQuery').val('Anki');
+  popup.node('#searchTag').val('spaced repetition');
+  popup.document.getElementById('searchForm').onsubmit({ preventDefault() {} });
+  await flush();
+  assert.equal(
+    new URLSearchParams(queries[0]).get('filter'),
+    'content.contains("Anki") && ("间隔重复" in tags || "间隔复习" in tags || "spaced-repetition" in tags)'
+  );
+  assert.equal(popup.document.getElementById('searchTagHint').hidden, false);
+
+  popup.node('#searchQuery').val('');
+  popup.node('#searchTag').val('#未登记');
+  popup.document.getElementById('searchForm').onsubmit({ preventDefault() {} });
+  await flush();
+  assert.equal(new URLSearchParams(queries[1]).get('filter'), '"未登记" in tags');
+  assert.equal(popup.document.getElementById('searchTagHint').hidden, true);
+});
+
+test('the editor tag button lists personal vocabulary tags first and works offline when a vocabulary exists', async () => {
+  const vocab = [
+    { tag: '间隔重复', aliases: ['spaced repetition'] },
+    { tag: 'Anki', aliases: [] }
+  ];
+  const online = await loadPopup({ userTags: async () => ['Anki', '阅读'] }, { memosTagVocabulary: vocab });
+  online.handlers.get('#tags:click')();
+  await flush();
+  const html = online.node('#taglist').html();
+  assert.ok(html.indexOf('#间隔重复') < html.indexOf('#Anki'));
+  assert.ok(html.indexOf('#Anki') < html.indexOf('#阅读'));
+  assert.equal(html.match(/#Anki/g).length, 1, 'vocabulary and account tags are deduplicated');
+  assert.match(html, /title="spaced repetition"/);
+
+  const offline = await loadPopup({}, { apiTokens: '', memosTagVocabulary: vocab });
+  offline.handlers.get('#tags:click')();
+  await flush();
+  assert.equal(offline.node('#taglist').prop('hidden'), false);
+  assert.match(offline.node('#taglist').html(), /#间隔重复/);
+  assert.deepEqual(offline.messages, []);
+});

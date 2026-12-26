@@ -11,6 +11,7 @@ var MemoTags = (function () {
   var character = '[\\p{XID_Continue}\\-+&\\p{RGI_Emoji}]';
   var segment = character + "+(?:(?<=\\p{XID_Continue})['\u2019](?=[\\p{L}\\p{N}_])" + character + '+)*';
   var tagPattern = new RegExp('#(' + segment + '(?:/' + segment + ')*)', 'gv');
+  var exactTag = new RegExp('^' + segment + '(?:/' + segment + ')*$', 'v');
   var scheme = '(?:(?<![a-z0-9+.\\-])[a-z][a-z0-9+.\\-]{0,31}:\\/\\/|(?<![a-z0-9.])www\\.)';
 
   function skipped(urlBody) {
@@ -85,6 +86,31 @@ var MemoTags = (function () {
     });
   }
 
+  function isValidTag(value) {
+    var clean = String(value || '')
+      .trim()
+      .replace(/^#/, '');
+    if (!clean || clean.length > 100) return false;
+    return exactTag.test(clean) && clean.split('/').length <= 16;
+  }
+
+  function rawTags(content, strict) {
+    var found = new Set();
+    for (var match of literalText(content, strict).matchAll(tagPattern)) found.add(match[1]);
+    return Array.from(found);
+  }
+
+  function matchesRule(tag, rules) {
+    var clean = String(tag || '')
+      .trim()
+      .replace(/^#/, '');
+    if (!clean || !rules) return false;
+    var names = list(rules.hidetag).concat(list(rules.showtag));
+    return names.some(function (name) {
+      return clean === name || clean.startsWith(name + '/');
+    });
+  }
+
   function visibility(content, rules) {
     var hidden = list(rules.hidetag),
       shown = list(rules.showtag);
@@ -93,5 +119,13 @@ var MemoTags = (function () {
     return rules.memo_lock || 'PRIVATE';
   }
 
-  return { extract: extract, list: list, normalize: normalize, visibility: visibility };
+  return {
+    extract: extract,
+    rawTags: rawTags,
+    isValidTag: isValidTag,
+    matchesRule: matchesRule,
+    list: list,
+    normalize: normalize,
+    visibility: visibility
+  };
 })();

@@ -1,4 +1,4 @@
-/* global AIReview, AIWorkflow, Clipper, LLMTransport, LLM_CONFIG, ModelCatalog, memoSaveInProgress, uiMessage */
+/* global AIReview, AIWorkflow, Clipper, LLMTransport, LLM_CONFIG, ModelCatalog, TagVocab, memoSaveInProgress, uiMessage */
 /* exported persistLLMState */
 /**
  * AI优化功能实现
@@ -772,29 +772,42 @@ function optimizeWithAI(preset, $button) {
   setAIButtonLoading($button, true);
   const run = () =>
     new Promise((resolve, reject) => {
-      chrome.storage.sync.get(['userLanguage'], data => {
+      chrome.storage.sync.get(['userLanguage', 'hidetag', 'showtag'], data => {
         if (chrome.runtime.lastError) {
           reject(new Error(getLLMMessage('aiInterrupted')));
           return;
         }
-        $.message({ message: getLLMMessage('aiOptimizing') });
-        callLLMAPI(
-          optimizationConfig.provider,
-          optimizationConfig.model,
-          optimizationConfig.apiKey,
-          content,
-          data.userLanguage || getFallbackUserLanguage(),
-          optimizationConfig.baseUrl,
-          optimizationConfig.task,
-          optimizationConfig.prompt,
-          { signal: control.signal, onText: text => AIReview.stream(content, text, optimizationConfig.task) }
-        ).then(result => {
-          // Why the result is not whole, if it is not: stopped, interrupted, or cut at the output limit.
-          const incomplete = result.interrupted || result.truncated;
-          AIReview.show(content, result.text, optimizationConfig.task, incomplete);
-          $.message({ message: getLLMMessage(AIWorkflow.incompleteMessage(incomplete) || 'aiReviewReady') });
-          resolve();
-        }, reject);
+        chrome.storage.local.get({ memosTagVocabulary: [] }, local => {
+          if (chrome.runtime.lastError) {
+            reject(new Error(getLLMMessage('aiInterrupted')));
+            return;
+          }
+          $.message({ message: getLLMMessage('aiOptimizing') });
+          const vocabulary = typeof TagVocab !== 'undefined' ? TagVocab.normalize(local.memosTagVocabulary) : [];
+          const rules = { hidetag: data.hidetag || '', showtag: data.showtag || '' };
+          callLLMAPI(
+            optimizationConfig.provider,
+            optimizationConfig.model,
+            optimizationConfig.apiKey,
+            content,
+            data.userLanguage || getFallbackUserLanguage(),
+            optimizationConfig.baseUrl,
+            optimizationConfig.task,
+            optimizationConfig.prompt,
+            {
+              signal: control.signal,
+              vocabulary: vocabulary,
+              rules: rules,
+              onText: text => AIReview.stream(content, text, optimizationConfig.task)
+            }
+          ).then(result => {
+            // Why the result is not whole, if it is not: stopped, interrupted, or cut at the output limit.
+            const incomplete = result.interrupted || result.truncated;
+            AIReview.show(content, result.text, optimizationConfig.task, incomplete, result.proposedTags);
+            $.message({ message: getLLMMessage(AIWorkflow.incompleteMessage(incomplete) || 'aiReviewReady') });
+            resolve();
+          }, reject);
+        });
       });
     });
   return AIReview.withJob(optimizationConfig.task, run)
@@ -852,7 +865,7 @@ function callLLMAPI(
   baseUrl,
   task,
   customPrompt,
-  { signal, onText } = {}
+  { signal, onText, vocabulary, rules } = {}
 ) {
   return new Promise(function (resolve, reject) {
     const providerConfig = LLM_CONFIG.providers[provider];
@@ -861,16 +874,27 @@ function callLLMAPI(
       return;
     }
 
+    const normalizedTask = AIWorkflow.normalizeTask(task);
+    const vocabularyText =
+      normalizedTask === 'organize' && typeof TagVocab !== 'undefined' && Array.isArray(vocabulary) && vocabulary.length
+        ? TagVocab.formatForPrompt(vocabulary, rules || {})
+        : '';
+    const useProposedTags = normalizedTask === 'organize' && !!vocabularyText;
+
     let systemPrompt;
     try {
-      systemPrompt = AIWorkflow.buildPrompt(task, customPrompt);
+      systemPrompt = AIWorkflow.buildPrompt(
+        normalizedTask,
+        customPrompt,
+        vocabularyText ? { vocabularyText: vocabularyText } : undefined
+      );
     } catch (error) {
       reject(error);
       return;
     }
 
     // 输出语言指令由设置和任务共同决定；自定义任务在"自动"下不附带
-    const languageInstruction = AIWorkflow.languageInstruction(llmOutputLanguage, task, userLanguage);
+    const languageInstruction = AIWorkflow.languageInstruction(llmOutputLanguage, normalizedTask, userLanguage);
     if (languageInstruction) systemPrompt = systemPrompt + '\n\n' + languageInstruction;
 
     let llmRequest;
@@ -897,7 +921,8 @@ function callLLMAPI(
         onText &&
         function (text) {
           // An answer still arriving is as good as cut off: a marker echoed at its start is not shown.
-          const visible = AIWorkflow.unwrapNote(text, userContent, true);
+          let visible = AIWorkflow.unwrapNote(text, userContent, true);
+          if (useProposedTags) visible = TagVocab.stripStreamingNewTags(visible, userContent);
           // Nor is blank space before the first of its text: there is nothing to read in it yet.
           if (visible === shown || (!shown && !visible.trim())) return;
           shown = visible;
@@ -907,10 +932,22 @@ function callLLMAPI(
       .then(
         function (answer) {
           // 提取优化后的内容
-          const text = AIWorkflow.unwrapNote(answer.text, userContent, answer.truncated);
+          let text = AIWorkflow.unwrapNote(answer.text, userContent, answer.truncated);
+          let proposedTags = [];
+          if (useProposedTags) {
+            const extracted = TagVocab.extractProposed(text, {
+              input: userContent,
+              vocabulary: vocabulary,
+              rules: rules || {},
+              truncated: !!(answer.truncated || answer.interrupted)
+            });
+            text = extracted.text;
+            proposedTags = extracted.proposedTags;
+          }
           if (text.trim()) {
             const result = { text: text, truncated: answer.truncated };
             if (answer.interrupted) result.interrupted = answer.interrupted;
+            if (proposedTags.length) result.proposedTags = proposedTags;
             resolve(result);
           } else if (answer.interrupted === 'stopped') {
             reject(stopped());

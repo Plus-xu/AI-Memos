@@ -143,3 +143,42 @@ test('tag rules that cannot be stored are reported as not saved', async () => {
   await settings.element('saveTag').onclick();
   assert.deepEqual(settings.messages, ['settingsSaveFailed']);
 });
+
+test('tag vocabulary loads, validates, saves normalized entries, and notes rule tags', async () => {
+  const settings = await loadSettings({ ...saved }, undefined, {
+    memosTagVocabulary: [{ tag: '间隔重复', aliases: ['spaced repetition'] }]
+  });
+  assert.equal(settings.element('tagVocabInput').value, '#间隔重复 = spaced repetition');
+
+  settings.element('tagVocabInput').value = '#间隔重复 = spaced repetition\nbad tag = x';
+  await settings.element('saveTagVocab').onclick();
+  assert.equal(settings.element('tagVocabStatus').textContent, 'tagVocabInvalid');
+  assert.deepEqual(settings.local.memosTagVocabulary, [{ tag: '间隔重复', aliases: ['spaced repetition'] }]);
+
+  settings.element('tagVocabInput').value = '间隔重复 = spaced repetition, 间隔复习\n#私密/日记';
+  await settings.element('saveTagVocab').onclick();
+  assert.equal(settings.element('tagVocabStatus').textContent, 'tagVocabSavedRuleNote');
+  assert.equal(settings.element('tagVocabInput').value, '#间隔重复 = spaced repetition, 间隔复习\n#私密/日记');
+  assert.deepEqual(settings.local.memosTagVocabulary, [
+    { tag: '间隔重复', aliases: ['spaced repetition', '间隔复习'] },
+    { tag: '私密/日记', aliases: [] }
+  ]);
+});
+
+test('importing account tags skips visibility rule tags, keeps existing aliases, and waits for explicit save', async () => {
+  const settings = await loadSettings(
+    { ...saved },
+    server({ 'users/tester:getStats': { tagCounts: { 私密: 2, '公开/文章': 1, 间隔重复: 4, 基层治理: 3 } } }),
+    { memosTagVocabulary: [{ tag: '间隔重复', aliases: ['spaced repetition'] }] }
+  );
+  await settings.element('importAccountTags').onclick();
+  assert.equal(settings.element('tagVocabInput').value, '#间隔重复 = spaced repetition\n#基层治理');
+  assert.equal(settings.element('tagVocabStatus').textContent, 'tagVocabImported');
+  assert.deepEqual(
+    settings.local.memosTagVocabulary,
+    [{ tag: '间隔重复', aliases: ['spaced repetition'] }],
+    'import populates the editor without saving prematurely'
+  );
+  await settings.element('importAccountTags').onclick();
+  assert.equal(settings.element('tagVocabStatus').textContent, 'tagVocabImportNone');
+});

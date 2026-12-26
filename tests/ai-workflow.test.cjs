@@ -482,3 +482,30 @@ test('blank lines before an echoed marker accept mixed line endings and preserve
     assert.equal(ai.unwrapNote(blank + content, 'Draft', true), blank + content);
   }
 });
+
+test('organize prompt with a personal vocabulary prefers canonical tags and puts new proposals outside the body', () => {
+  const { ai } = loadRules();
+  const others = previewTaskSigns();
+  const prompt = ai.buildPrompt('organize', '', {
+    vocabularyText: '- #间隔重复 (spaced repetition, 间隔复习)\n- #Anki'
+  });
+  assert.match(prompt, /0 to 2 matching canonical #tags/);
+  assert.match(prompt, /<new-tags>#TagOne #TagTwo<\/new-tags>/);
+  assert.match(prompt, /- #间隔重复 \(spaced repetition, 间隔复习\)/);
+  assert.doesNotMatch(prompt, others);
+  assert.equal(
+    ai.buildPrompt('summary', '', { vocabularyText: '- #Anki' }),
+    ai.buildPrompt('summary', ''),
+    'vocabulary applies only to organize'
+  );
+});
+
+test('review stores proposed tags when supplied and omits them when empty', () => {
+  const { ai } = loadRules();
+  const withTags = ai.review('draft', 'result', 'organize', false, ['费曼学习法']);
+  assert.deepEqual(plain(withTags.proposedTags), ['费曼学习法']);
+  assert.deepEqual(plain(withTags.selectedTags), []);
+  const withoutTags = ai.review('draft', 'result', 'organize', false, []);
+  assert.ok(!Object.hasOwn(withoutTags, 'proposedTags'));
+  assert.ok(!Object.hasOwn(withoutTags, 'selectedTags'));
+});

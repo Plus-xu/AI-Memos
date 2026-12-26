@@ -60,7 +60,17 @@ function harness(options = {}) {
   const load = file => {
     loadScripts(context, [file]);
   };
-  loadScripts(context, ['http', 'llm-config', 'ai-workflow', 'ai-review', 'llm-transport', 'ai-optimize']);
+  loadScripts(context, [
+    'http',
+    'draft-storage',
+    'memo-tags',
+    'tag-vocab',
+    'llm-config',
+    'ai-workflow',
+    'ai-review',
+    'llm-transport',
+    'ai-optimize'
+  ]);
   node('#content').val(options.content === undefined ? 'Original draft' : options.content);
   node('#aiTask').val('organize');
   node('#llmProvider').val('openai');
@@ -101,6 +111,8 @@ function runtime(fetcher) {
     'http',
     'llm-config',
     'draft-storage',
+    'memo-tags',
+    'tag-vocab',
     'model-catalog',
     'ai-workflow',
     'llm-transport',
@@ -204,6 +216,7 @@ async function loadPopup(overrides = {}, saved = {}, session = {}) {
     'editor-draft',
     'staged-files',
     'memo-tags',
+    'tag-vocab',
     'memo-index',
     'workspace',
     'oper'
@@ -213,15 +226,22 @@ async function loadPopup(overrides = {}, saved = {}, session = {}) {
   return { context, api, node, handlers, messages, storage, session, document };
 }
 
-/** The settings page's connection and tag forms over the real MemosAPI; `element(id)` is a page element. */
-async function loadSettings(storage = {}, responder) {
+/** The settings page's connection, tag rules and vocabulary forms over the real MemosAPI; `element(id)` is a page element. */
+async function loadSettings(storage = {}, responder, local = {}) {
   const { context, calls } = loadApi(responder);
   const { $, document, handlers, messages } = createDom();
-  Object.assign(context, { $, document, chrome: createChrome({ sync: storage }), uiMessage: key => key });
-  loadScripts(context, ['draft-storage', 'memo-tags', 'settings']);
+  Object.assign(context, { $, document, chrome: createChrome({ sync: storage, local }), uiMessage: key => key });
+  loadScripts(context, ['draft-storage', 'memo-tags', 'tag-vocab', 'settings']);
   handlers.get('document:DOMContentLoaded')();
   await flush();
-  return { context, element: id => document.getElementById(id), calls, storage, messages };
+  return { context, element: id => document.getElementById(id), calls, storage, local, messages };
+}
+
+/** TagVocab over in-memory local storage and the real MemoTags lexer. */
+function loadTagVocab(local = {}) {
+  const context = vm.createContext({ chrome: createChrome({ local }) });
+  loadScripts(context, ['draft-storage', 'memo-tags', 'tag-vocab']);
+  return { vocab: context.TagVocab, tags: context.MemoTags, local };
 }
 
 /** The one FileReader method the extension calls. */
@@ -368,6 +388,7 @@ module.exports = {
   loadApi,
   loadPopup,
   loadSettings,
+  loadTagVocab,
   loadStagedFiles,
   loadCapture,
   loadPage,

@@ -142,6 +142,10 @@
               <summary data-feature-message="aiOriginal"></summary>
               <textarea id="aiReviewOriginal" rows="5" readonly data-label="aiOriginal"></textarea>
             </details>
+            <div id="aiProposedTags" class="proposed-tags" hidden>
+              <span class="proposed-tags-label" data-feature-message="aiProposedTagsLabel"></span>
+              <div id="aiProposedTagList" class="proposed-tag-list"></div>
+            </div>
             <div class="row wrap">
               <button id="aiReviewReplace" class="primary" data-feature-message="aiReplace"></button
               ><button id="aiReviewAppend" data-feature-message="aiAppend"></button
@@ -168,7 +172,7 @@
               for="searchTag"
               data-feature-message="tagFilter"
             ></label
-            ><input id="searchTag" data-placeholder="tagPlaceholder" />
+            ><input id="searchTag" data-placeholder="tagPlaceholder" /><small id="searchTagHint" hidden></small>
             <div class="row">
               <button id="search" type="submit" class="primary" data-feature-message="searchTooltip"></button
               ><button type="button" id="random">
@@ -210,6 +214,7 @@
     <script src="js/editor-draft.js"></script>
     <script src="js/staged-files.js"></script>
     <script src="js/memo-tags.js"></script>
+    <script src="js/tag-vocab.js"></script>
     <script src="js/memo-index.js"></script>
     <script src="js/workspace.js"></script>
     <script src="js/oper.js"></script>
