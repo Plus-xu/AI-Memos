@@ -75,6 +75,12 @@ test('the manifest, package.json and the lock file carry the same version', () =
   assert.equal(lock.packages[''].version, version);
 });
 
+test('the manifest omits the Web Store update_url and declares minimum_chrome_version', () => {
+  const manifest = JSON.parse(read('manifest.json'));
+  assert.equal(manifest.update_url, undefined);
+  assert.ok(Number(manifest.minimum_chrome_version) >= 116);
+});
+
 test('every script and stylesheet a page names exists, and none is named twice', () => {
   for (const page of pages) {
     const styles = Array.from(read(page).matchAll(/<link\b[^>]*\bhref="([^"]+)"/g), hit => hit[1]);

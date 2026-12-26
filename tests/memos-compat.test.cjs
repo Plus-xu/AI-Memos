@@ -1550,6 +1550,12 @@ test('a new search releases every downloaded image and downloads again', async (
   assert.equal(summary(), 'a:1 b:1');
 });
 
+test('hiding the page releases every downloaded image', async () => {
+  const { popup, revoked } = await imagePopup();
+  popup.context.window.dispatchEvent({ type: 'pagehide' });
+  assert.deepEqual(revoked, ['blob:1', 'blob:2']);
+});
+
 test('an image that failed to download is tried again on the next redraw', async () => {
   let failed = false;
   const reads = [];

@@ -174,6 +174,7 @@ async function loadPopup(overrides = {}, saved = {}, session = {}) {
     },
     overrides
   );
+  const windowListeners = new Map();
   Object.assign(context, {
     $,
     MemosAPI: api,
@@ -184,7 +185,16 @@ async function loadPopup(overrides = {}, saved = {}, session = {}) {
     uiMessage: key => key,
     Option,
     AIReview: { isBusy: () => false, onMemoSaved() {}, refresh() {} },
-    window: { addEventListener() {} },
+    window: {
+      addEventListener(event, callback) {
+        if (!windowListeners.has(event)) windowListeners.set(event, []);
+        windowListeners.get(event).push(callback);
+      },
+      dispatchEvent(event) {
+        const name = typeof event === 'string' ? event : event?.type;
+        for (const callback of windowListeners.get(name) || []) callback(event);
+      }
+    },
     setTimeout() {},
     indexedDB: createIndexedDB(),
     chrome

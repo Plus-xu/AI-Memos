@@ -256,7 +256,7 @@ function hydrateMemoImages(info) {
   });
 }
 
-window.addEventListener('unload', releaseMemoPreviews);
+window.addEventListener('pagehide', releaseMemoPreviews);
 
 function buildMemoAttachmentHtml(info, memo) {
   var html = '';
